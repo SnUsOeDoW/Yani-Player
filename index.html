@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru" data-source="file">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8bs32tck5Agvcl9hCf+6Pc1DyNvtg44IZelQoICxMfA='; style-src 'unsafe-inline'; img-src 'self' file: data:; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="data:,">
+  <title>Yani Player — установка</title>
+  <style>
+    :root {
+      color-scheme:light; background:#f7f6f1; color:#192638;
+      font:100%/1.5 "Inter","Segoe UI",Roboto,Arial,sans-serif;
+      --muted:#4e5864; --link:#154f78; --rule:#d3d5cf;
+    }
+    * {box-sizing:border-box}
+    body {margin:0}
+    main {width:min(1120px,calc(100% - 80px)); margin:clamp(52px,10vh,110px) auto}
+    a {color:var(--link); text-underline-offset:.18em; text-decoration-thickness:1px}
+    a:hover {text-decoration-thickness:2px}
+    a:focus-visible,label:has(input:focus-visible) {outline:3px solid #1972aa;outline-offset:4px}
+    .title-row {display:flex;align-items:baseline;gap:15px;flex-wrap:wrap}
+    h1 {margin:0;font-size:clamp(54px,8.2vw,102px);line-height:1;font-weight:650;letter-spacing:-.07em}
+    .version,.runtime {font:500 13px/1.3 "IBM Plex Mono",Consolas,monospace;font-variant-numeric:tabular-nums}
+    .version {color:var(--muted)}
+    .intro {max-width:48ch;margin:17px 0 0;font-size:clamp(18px,2.1vw,25px);line-height:1.35;letter-spacing:-.022em}
+    .body {display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);align-items:start;gap:clamp(30px,5.4vw,82px);border-top:1px solid var(--rule);padding-top:32px;margin-top:clamp(30px,4.6vw,60px)}
+    h2 {margin:0 0 15px;font-size:25px;line-height:1.17;letter-spacing:-.04em;font-weight:650}
+    fieldset {margin:0;padding:0;border:0;min-width:0}
+    .sr {position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    .switch {display:inline-flex;flex-wrap:wrap;gap:3px;padding:3px;border:1px solid #c5c8c3;border-radius:10px;background:#ecece6}
+    .switch label {position:relative;display:flex;align-items:center;justify-content:center;min-height:42px;padding:7px 13px;color:#42505c;border-radius:7px;font-size:14px;font-weight:600;cursor:pointer}
+    .switch label:has(input:checked) {background:#fff;color:#152436;box-shadow:0 1px 3px #14233625}
+    .steps {padding-left:1.75em;margin:19px 0 0}
+    .steps li {padding-left:4px;margin:.58em 0}
+    .steps li::marker {color:var(--muted);font:500 .85em/1.3 "IBM Plex Mono",Consolas,monospace}
+    .android,.web-only {display:none}
+    fieldset:has(#android:checked) .android {display:list-item}
+    fieldset:has(#android:checked) .pc,[data-source="web"] .file-only {display:none}
+    [data-source="web"] .web-only {display:inline}
+    .primary {display:inline-flex;align-items:center;gap:14px;margin-top:12px;padding:13px 18px;min-height:48px;background:#1a3043;color:white;border-radius:7px;font-weight:650;text-decoration:none}
+    .primary:hover {background:#23435b}
+    .primary:active {background:#14283a}
+    .notes {color:var(--muted);font-size:14px;max-width:43ch;margin:13px 0 0}
+    code {font:500 .94em/1.35 "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere}
+    .demo {display:block;text-decoration:none;color:inherit}
+    .poster {display:block;position:relative;overflow:hidden;aspect-ratio:16/9;background:#273953;border-radius:10px}
+    .poster img {display:block;width:100%;height:100%;object-fit:cover}
+    .play {position:absolute;inset:auto auto 16px 16px;display:grid;place-items:center;width:44px;height:44px;background:#18263dde;color:white;border:1px solid #ffffff94;border-radius:50%}
+    .play::before {content:"";margin-left:3px;border:solid transparent;border-width:7px 0 7px 11px;border-left-color:currentColor}
+    .demo:hover .play,.demo:focus-visible .play {background:#fff;color:#172840}
+    .caption {display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:12px}
+    .caption strong {font-size:19px;letter-spacing:-.025em;font-weight:650}
+    .demo:hover .caption strong {text-decoration:underline;text-underline-offset:.16em}
+    .runtime {color:var(--muted);white-space:nowrap}
+    @media (max-width:760px) {
+      main {width:min(580px,calc(100% - 36px));margin:35px auto 44px}
+      .body {grid-template-columns:1fr;gap:32px;margin-top:28px;padding-top:24px}
+      .intro {max-width:36ch}
+    }
+    @media (prefers-reduced-motion:no-preference) {
+      .primary,.play,.switch label {transition:background-color .15s ease-out,color .15s ease-out}
+    }
+    @media (forced-colors:active) {
+      .switch label:has(input:checked),.primary,.play {border:1px solid ButtonText}
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="title-row"><h1>Yani Player</h1><span class="version">v4.2.0</span></div>
+      <p class="intro">Плеер для YummyAnime. Переключай серии и&nbsp;озвучку, настраивай субтитры и&nbsp;пропускай опенинги прямо во&nbsp;время просмотра.</p>
+    </header>
+    <div class="body">
+      <section aria-labelledby="install-title">
+        <h2 id="install-title">Установка</h2>
+        <fieldset>
+          <legend class="sr">Выбери браузер</legend>
+          <div class="switch">
+            <label><input id="desktop" class="sr" type="radio" name="browser" checked>Chrome на ПК</label>
+            <label><input id="android" class="sr" type="radio" name="browser">Firefox на Android</label>
+          </div>
+          <ol class="steps">
+            <li class="pc">Добавь <a href="https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo" target="_blank" rel="noopener noreferrer">Tampermonkey для Chrome</a>. В&nbsp;свойствах расширения включи «Разрешить пользовательские скрипты».</li>
+            <li class="android">Открой <a href="https://addons.mozilla.org/ru/android/addon/tampermonkey/" target="_blank" rel="noopener noreferrer">Tampermonkey для Firefox</a> на&nbsp;телефоне и&nbsp;добавь расширение.</li>
+            <li><span class="web-only">Нажми «Установить Yani Player» и подтверди установку в&nbsp;Tampermonkey.</span><span class="file-only">Открой репозиторий проекта на GitHub, выбери <code>YaniPlayer.user.js</code> и нажми <b>Raw</b>. Подтверди установку в Tampermonkey.</span></li>
+            <li>Обнови страницу серии на <code>ru.yummyani.me</code> или <code>old.yummyani.me</code> и выбери Kodik.</li>
+          </ol>
+        </fieldset>
+        <span class="web-only"><a class="primary" href="./YaniPlayer.user.js">Установить Yani Player <span aria-hidden="true">↓</span></a></span>
+        <span class="file-only"><a class="primary" href="./README.md">Открыть инструкцию README <span aria-hidden="true">→</span></a></span>
+        <p class="notes file-only">Это локальная копия. Деморолик можно открыть прямо из этой папки.</p>
+      </section>
+      <a class="demo" href="./demo.html" aria-label="Попробовать плеер на деморолике длительностью 30 секунд">
+        <span class="poster"><img src="./preview.webp" width="768" height="432" alt=""><span aria-hidden="true" class="play"></span></span>
+        <span class="caption"><strong>Попробовать плеер</strong><span class="runtime">Демо · 0:30</span></span>
+      </a>
+    </div>
+  </main>
+  <script>
+  const hosted = ['https:', 'http:'].includes(location.protocol);
+  document.documentElement.dataset.source = hosted ? 'web' : 'file';
+  if (/android/i.test(navigator.userAgent)) {
+    document.getElementById('android').checked = true;
+  }
+  </script>
+</body>
+</html>
