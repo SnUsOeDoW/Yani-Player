@@ -4,9 +4,59 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8bs32tck5Agvcl9hCf+6Pc1DyNvtg44IZelQoICxMfA='; style-src 'unsafe-inline'; img-src 'self' file: data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-qAQQDIAsZh4sJQKKqJqygaKLGdYFlHZ/ckvZldAATok='; style-src 'unsafe-inline'; img-src 'self' file: data:; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <title>Yani Player — установка</title>
+  <script>
+  (() => {
+    const root = document.documentElement;
+    const key = 'yani.ui.language';
+    const supported = value => value === 'ru' || value === 'en';
+    const requested = new URL(location.href).searchParams.get('lang');
+    let saved;
+    try { saved = localStorage.getItem(key); } catch {}
+    const languages = navigator.languages?.length ? navigator.languages : [navigator.language];
+    const browserLanguage = languages.map(tag => tag.toLowerCase().split('-')[0]).find(supported);
+    const initial = supported(requested) ? requested : supported(saved) ? saved : browserLanguage || 'en';
+    function select(language, remember) {
+      root.lang = language;
+      document.title = language === 'ru' ? 'Yani Player — установка' : 'Install Yani Player';
+      if (remember) {
+        try { localStorage.setItem(key, language); } catch {}
+      }
+    }
+    select(initial, supported(requested));
+    root.dataset.source = ['https:', 'http:'].includes(location.protocol) ? 'web' : 'file';
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const nav = document.querySelector('.languages');
+      const choices = nav.querySelectorAll('a[hreflang]');
+      function syncLinks() {
+        const english = root.lang === 'en';
+        nav.setAttribute('aria-label', english ? 'Page language' : 'Язык страницы');
+        for (const link of choices) {
+          const target = new URL(location.href);
+          target.searchParams.set('lang', link.hreflang);
+          link.href = target.href;
+          if (root.lang === link.hreflang) link.setAttribute('aria-current', 'true');
+          else link.removeAttribute('aria-current');
+        }
+        document.querySelector('.demo').setAttribute('href', './demo.html?lang=' + root.lang);
+        document.querySelector('.file-only .primary').setAttribute('href', english ? './README.en.md' : './README.md');
+      }
+      nav.addEventListener('click', event => {
+        const link = event.target.closest('a[hreflang]');
+        if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        try { history.replaceState(history.state, '', link.href); } catch { return; }
+        event.preventDefault();
+        select(link.hreflang, true);
+        syncLinks();
+      });
+      if (/android/i.test(navigator.userAgent)) document.getElementById('android').checked = true;
+      syncLinks();
+    });
+  })();
+  </script>
   <style>
     :root {
       color-scheme:light; background:#f7f6f1; color:#192638;
@@ -20,6 +70,11 @@
     a:hover {text-decoration-thickness:2px}
     a:focus-visible,label:has(input:focus-visible) {outline:3px solid #1972aa;outline-offset:4px}
     .title-row {display:flex;align-items:baseline;gap:15px;flex-wrap:wrap}
+    .languages {margin-inline-start:auto;display:inline-flex;align-self:start;gap:4px}
+    .languages a {display:inline-flex;align-items:center;min-height:44px;padding:0 10px;color:var(--muted);font-size:14px;text-decoration:none}
+    .languages a:hover,.languages a[aria-current] {color:var(--link);text-decoration:underline;text-underline-offset:.35em}
+    .languages a[aria-current] {font-weight:650}
+    html:lang(ru) [data-copy="en"],html:lang(en) [data-copy="ru"] {display:none}
     h1 {margin:0;font-size:clamp(54px,8.2vw,102px);line-height:1;font-weight:650;letter-spacing:-.07em}
     .version,.runtime {font:500 13px/1.3 "IBM Plex Mono",Consolas,monospace;font-variant-numeric:tabular-nums}
     .version {color:var(--muted)}
@@ -58,6 +113,10 @@
       .body {grid-template-columns:1fr;gap:32px;margin-top:28px;padding-top:24px}
       .intro {max-width:36ch}
     }
+    @media (max-width:550px) {
+      .languages {order:-1;flex-basis:100%;justify-content:flex-end}
+      .title-row {row-gap:6px}
+    }
     @media (prefers-reduced-motion:no-preference) {
       .primary,.play,.switch label {transition:background-color .15s ease-out,color .15s ease-out}
     }
@@ -69,41 +128,49 @@
 <body>
   <main>
     <header>
-      <div class="title-row"><h1>Yani Player</h1><span class="version">v4.2.0</span></div>
-      <p class="intro">Плеер для YummyAnime. Переключай серии и&nbsp;озвучку, настраивай субтитры и&nbsp;пропускай опенинги прямо во&nbsp;время просмотра.</p>
+      <div class="title-row">
+        <h1>Yani Player</h1><span class="version">v4.3.0</span>
+        <nav class="languages" aria-label="Язык страницы">
+          <a lang="ru" hreflang="ru" href="?lang=ru">Русский</a>
+          <a lang="en" hreflang="en" href="?lang=en">English</a>
+        </nav>
+      </div>
+      <p class="intro"><span data-copy="ru">Плеер для YummyAnime. Переключай серии и&nbsp;озвучку, настраивай субтитры и&nbsp;пропускай опенинги прямо во&nbsp;время просмотра.</span><span data-copy="en">A player for YummyAnime. Switch episodes and dubs, adjust subtitles, and skip openings as you watch.</span></p>
     </header>
     <div class="body">
       <section aria-labelledby="install-title">
-        <h2 id="install-title">Установка</h2>
+        <h2 id="install-title"><span data-copy="ru">Установка</span><span data-copy="en">Installation</span></h2>
         <fieldset>
-          <legend class="sr">Выбери браузер</legend>
+          <legend class="sr"><span data-copy="ru">Выбери браузер</span><span data-copy="en">Choose your browser</span></legend>
           <div class="switch">
-            <label><input id="desktop" class="sr" type="radio" name="browser" checked>Chrome на ПК</label>
-            <label><input id="android" class="sr" type="radio" name="browser">Firefox на Android</label>
+            <label><input id="desktop" class="sr" type="radio" name="browser" checked><span data-copy="ru">Chrome на ПК</span><span data-copy="en">Chrome on desktop</span></label>
+            <label><input id="android" class="sr" type="radio" name="browser"><span data-copy="ru">Firefox на Android</span><span data-copy="en">Firefox on Android</span></label>
           </div>
           <ol class="steps">
-            <li class="pc">Добавь <a href="https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo" target="_blank" rel="noopener noreferrer">Tampermonkey для Chrome</a>. В&nbsp;свойствах расширения включи «Разрешить пользовательские скрипты».</li>
-            <li class="android">Открой <a href="https://addons.mozilla.org/ru/android/addon/tampermonkey/" target="_blank" rel="noopener noreferrer">Tampermonkey для Firefox</a> на&nbsp;телефоне и&nbsp;добавь расширение.</li>
-            <li><span class="web-only">Нажми «Установить Yani Player» и подтверди установку в&nbsp;Tampermonkey.</span><span class="file-only">Открой репозиторий проекта на GitHub, выбери <code>YaniPlayer.user.js</code> и нажми <b>Raw</b>. Подтверди установку в Tampermonkey.</span></li>
-            <li>Обнови страницу серии на <code>ru.yummyani.me</code> или <code>old.yummyani.me</code> и выбери Kodik.</li>
+            <li class="pc">
+              <span data-copy="ru">Добавь <a target="_blank" rel="noopener noreferrer" href="https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo">Tampermonkey для Chrome</a>. В свойствах расширения включи «Разрешить пользовательские скрипты».</span>
+              <span data-copy="en">Add <a target="_blank" rel="noopener noreferrer" href="https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo">Tampermonkey for Chrome</a>. Open the extension’s details and turn on “Allow User Scripts.”</span>
+            </li>
+            <li class="android">
+              <span data-copy="ru">Установи <a target="_blank" rel="noopener noreferrer" href="https://addons.mozilla.org/ru/android/addon/tampermonkey/">Tampermonkey для Firefox</a> на телефоне.</span>
+              <span data-copy="en">Install <a target="_blank" rel="noopener noreferrer" href="https://addons.mozilla.org/en-US/android/addon/tampermonkey/">Tampermonkey for Firefox</a> on your phone.</span>
+            </li>
+            <li>
+              <span class="web-only"><span data-copy="ru">Нажми «Установить Yani Player» и подтверди установку в Tampermonkey.</span><span data-copy="en">Choose “Install Yani Player” and confirm in Tampermonkey.</span></span>
+              <span class="file-only"><span data-copy="ru">Открой <code>YaniPlayer.user.js</code> в репозитории на GitHub и нажми <b>Raw</b>. Подтверди установку в Tampermonkey.</span><span data-copy="en">Open <code>YaniPlayer.user.js</code> in the GitHub repository and select <b>Raw</b>. Confirm in Tampermonkey.</span></span>
+            </li>
+            <li><span data-copy="ru">Обнови страницу серии на <code>ru.yummyani.me</code> или <code>old.yummyani.me</code> и выбери Kodik.</span><span data-copy="en">Reload the episode page on <code>ru.yummyani.me</code> or <code>old.yummyani.me</code> and choose Kodik.</span></li>
           </ol>
         </fieldset>
-        <span class="web-only"><a class="primary" href="./YaniPlayer.user.js">Установить Yani Player <span aria-hidden="true">↓</span></a></span>
-        <span class="file-only"><a class="primary" href="./README.md">Открыть инструкцию README <span aria-hidden="true">→</span></a></span>
-        <p class="notes file-only">Это локальная копия. Деморолик можно открыть прямо из этой папки.</p>
+        <span class="web-only"><a class="primary" href="./YaniPlayer.user.js"><span data-copy="ru">Установить Yani Player</span><span data-copy="en">Install Yani Player</span><span aria-hidden="true">↓</span></a></span>
+        <span class="file-only"><a class="primary" href="./README.md"><span data-copy="ru">Открыть инструкцию README</span><span data-copy="en">Open the README</span><span aria-hidden="true">→</span></a></span>
+        <p class="notes file-only"><span data-copy="ru">Это локальная копия. Деморолик можно открыть прямо из этой папки.</span><span data-copy="en">This is a local copy. You can play the demo from this folder.</span></p>
       </section>
-      <a class="demo" href="./demo.html" aria-label="Попробовать плеер на деморолике длительностью 30 секунд">
+      <a class="demo" href="./demo.html?lang=ru">
         <span class="poster"><img src="./preview.webp" width="768" height="432" alt=""><span aria-hidden="true" class="play"></span></span>
-        <span class="caption"><strong>Попробовать плеер</strong><span class="runtime">Демо · 0:30</span></span>
+        <span class="caption"><strong><span data-copy="ru">Попробовать плеер</span><span data-copy="en">Try the player</span></strong><span class="runtime"><span data-copy="ru">Демо</span><span data-copy="en">Demo</span> · 0:30</span></span>
       </a>
     </div>
   </main>
-  <script>
-  const hosted = ['https:', 'http:'].includes(location.protocol);
-  document.documentElement.dataset.source = hosted ? 'web' : 'file';
-  if (/android/i.test(navigator.userAgent)) {
-    document.getElementById('android').checked = true;
-  }
-  </script>
 </body>
 </html>

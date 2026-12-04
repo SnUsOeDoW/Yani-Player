@@ -1,8 +1,9 @@
 // ==UserScript==
 // @name         Yani Player
 // @namespace    local.yani-player
-// @version      4.2.0
-// @description  Yani Player для YummyAnime: серии, озвучки, субтитры, жесты и полноэкранный просмотр.
+// @version      4.3.0
+// @description  Yani Player for YummyAnime: episodes, audio tracks, subtitles, gestures and fullscreen playback.
+// @description:ru Yani Player для YummyAnime: серии, озвучки, субтитры, жесты и полноэкранный просмотр.
 // @match        https://ru.yummyani.me/*
 // @match        https://old.yummyani.me/catalog/item/*
 // @match        https://kodikplayer.com/*
@@ -22,7 +23,7 @@
   const progressKey = 'yani-player.progress';
   const mediaOptions = yaniMediaSettings();
   const defaultPreferences = Object.freeze({
-    volume: 1, speed: 1, mute: false, autoplay: false, size: 'contain', seek: 10,
+    volume: 1, speed: 1, mute: false, autoplay: false, size: 'contain', seek: 10, language: 'auto',
     intro: false, outro: false, fullscreen: false, reverse: false, ...mediaOptions.defaults
   });
   const speeds = new Set([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
@@ -61,6 +62,7 @@
       if (typeof values?.[option] === 'boolean') preferences[option] = values[option];
     }
     if (pictureSizes.has(values?.size)) preferences.size = values.size;
+    if (['auto', 'ru', 'en'].includes(values?.language)) preferences.language = values.language;
     if (seekSteps.has(values?.seek)) preferences.seek = values.seek;
     return preferences;
   }
@@ -341,7 +343,7 @@
       const release = sourceCombobox(frame.closest('section,#video'), 'release')?.current || '';
       const releases = releaseCatalog?.page === page ? releaseChoices(releaseCatalog.rows, episode) : [];
       if (release && !releases.includes(release)) releases.unshift(release);
-      const seasons = seasonEntries().map(({label, value, selected}) => ({label, value, selected}));
+      const seasons = seasonEntries().map(({number, value, selected}) => ({number, value, selected}));
       const switched = releaseIntent && releaseIntent.page === page && releaseIntent.episode === episode &&
         releaseIntent.release === release && releaseIntent.src !== src.href && Date.now() - releaseIntent.at < 15000;
       const handover = switched ? releaseIntent : null;
@@ -668,8 +670,11 @@
     host.setAttribute('data-yani-player', '');
     const root = host.attachShadow({mode: 'open'});
     root.innerHTML = playerMarkup();
+    const i18n = createPlayerI18n(root);
+    const {t} = i18n;
+    i18n.setLanguage(context.preferences?.language);
     installButtonMotion(root);
-    const settingsMenu = installSettingsMenu(root);
+    const settingsMenu = installSettingsMenu(root, t);
     const showTop = layerVisibility(root.querySelector('[data-role="top"]'));
     const showDock = layerVisibility(root.querySelector('[data-role="bottom"]'));
     const showSettings = layerVisibility(root.querySelector('[data-role="settings-panel"]'));
@@ -738,16 +743,25 @@
     let screenRequest = 0;
     let screenTimer;
     let playedSinceStart = false;
-    const mediaControls = installYaniMediaControls({root, mediaOptions,
+    const mediaControls = installYaniMediaControls({root, mediaOptions, t,
       readPreferences: () => preferences, save: savePreferences, reveal: showControls});
 
     function setContext(next) {
       context = next;
       preferences = {...preferences, ...pickPreferences(context.preferences)};
+      const languageChanged = i18n.setLanguage(preferences.language);
+      if (languageChanged) {
+        episodeSignature = undefined;
+        settingsMenu.refreshLanguage();
+        if (youtubeId !== undefined) updateTrailerStatus();
+        if (trailerFrame) trailerFrame.title = t('Трейлер аниме на YouTube');
+      }
+      action('language').value = preferences.language;
       role('context').textContent = context.title || '';
-      role('episode').textContent = context.episode ? `Серия ${context.episode}` : '';
+      role('episode').textContent = context.episode ? t('Серия {n}', {n: context.episode}) : '';
       displaySourceSelector(action('release'), (context.releases || []).map(value => ({value, label:value})), context.release);
-      const seasons = context.seasons || [];
+      const seasons = (context.seasons || []).map(season => season.number != null
+        ? {...season, label:t('Сезон {n}', {n:season.number})} : season);
       displaySourceSelector(action('season'), seasons, seasons.find(item => item.selected)?.value);
       action('autoplay').checked = preferences.autoplay;
       action('auto-intro').checked = preferences.intro;
@@ -774,7 +788,7 @@
     function setLight(enabled) {
       const button = action('light');
       button.setAttribute('aria-pressed', String(enabled));
-      button.title = enabled ? 'Включить свет' : 'Приглушить свет вокруг видео';
+      button.title = t(enabled ? 'Включить свет' : 'Приглушить свет вокруг видео');
     }
 
     function formatTime(seconds) {
@@ -908,8 +922,9 @@
             rail.append(mark);
             button.append(time, rail);
           }
-          button.setAttribute('aria-label', `Серия ${entry.number}${watched ? ', просмотренная' :
-            progress?.time >= 3 ? ', продолжить с ' + formatTime(progress.time) : ''}`);
+          const label = watched ? 'Серия {n}, просмотренная' : progress?.time >= 3
+            ? 'Серия {n}, продолжить с {time}' : 'Серия {n}';
+          button.setAttribute('aria-label', t(label, {n:entry.number, time:formatTime(progress?.time || 0)}));
           if (entry.current) button.setAttribute('aria-current', 'true');
           return button;
         });
@@ -927,7 +942,7 @@
       const order = action('episode-order');
       if (order) {
         order.setAttribute('aria-pressed', String(preferences.reverse));
-        order.textContent = preferences.reverse ? 'Последние сначала' : 'Первые сначала';
+        order.textContent = t(preferences.reverse ? 'Последние сначала' : 'Первые сначала');
       }
     }
 
@@ -977,9 +992,9 @@
         skipInterval = setInterval(tickSkipCount, 125);
       }
       button.hidden = handledSkips.has(key) || Boolean(panel);
-      button.textContent = currentSkip.kind === 'ending' ? 'Пропустить эндинг' : 'Пропустить опенинг';
+      button.textContent = t(currentSkip.kind === 'ending' ? 'Пропустить эндинг' : 'Пропустить опенинг');
       cancel.hidden = countdown.hidden = !skipCount || Boolean(panel);
-      if (skipCount) updateSceneCountdown(countdown, skipCount.left);
+      if (skipCount) updateSceneCountdown(countdown, skipCount.left, t);
     }
 
     function skipKey(range) {
@@ -999,7 +1014,7 @@
       }
       skipCount.last = now;
       if (skipCount.left <= 0) decideSkip(true);
-      else updateSceneCountdown(role('skip-countdown'), skipCount.left);
+      else updateSceneCountdown(role('skip-countdown'), skipCount.left, t);
     }
 
     function decideSkip(skip, manual = false) {
@@ -1023,7 +1038,7 @@
         ? '−' + formatTime(media.duration - Number(seek.value)) : formatTime(media?.duration);
       const readout = `${current} / ${end}`;
       if (role('time').textContent !== readout) role('time').textContent = readout;
-      role('time').title = preferences.remaining ? 'Показать длительность' : 'Показать оставшееся время';
+      role('time').title = t(preferences.remaining ? 'Показать длительность' : 'Показать оставшееся время');
       seek.setAttribute('aria-valuetext', current);
       const length = ready ? media.duration : 1;
       const point = ready ? Number(seek.value) / length : 0;
@@ -1099,28 +1114,28 @@
       const savedTime = bookmarkedTime();
       const startAgain = !playedSinceStart && !pending && (savedTime >= 3 || context.position?.done);
       const resume = !playedSinceStart && !pending && savedTime >= 3;
-      action('play').textContent = pending && !active ? 'Запуск…' :
+      action('play').textContent = t(pending && !active ? 'Запуск…' :
         media?.ended || !playedSinceStart && context.position?.done ? 'Смотреть ещё раз' :
-          resume || active && media.currentTime > 1 ? 'Продолжить' : 'Смотреть';
+          resume || active && media.currentTime > 1 ? 'Продолжить' : 'Смотреть');
       role('resume-note').hidden = !resume;
-      if (resume) role('resume-note').textContent = `Остановились на ${formatTime(savedTime)}`;
+      if (resume) role('resume-note').textContent = t('Остановились на {time}', {time:formatTime(savedTime)});
       action('restart').hidden = !startAgain || Boolean(context.position?.done);
       role('end-card').hidden = !finished;
-      role('end-title').textContent = next ? 'Серия закончилась' : 'Последняя серия закончилась';
+      role('end-title').textContent = t(next ? 'Серия закончилась' : 'Последняя серия закончилась');
       action('end-next').hidden = !next;
       action('first').hidden = Boolean(next) || !firstEntry() || firstEntry().current;
       role('status').hidden = !pending || active;
-      role('status').textContent = pending && !active ? 'Подключаем видео' : '';
+      role('status').textContent = pending && !active ? t('Подключаем видео') : '';
       role('loading').hidden = !custom || !buffering || !playing || Boolean(panel) || failed;
       role('error').hidden = !failed;
-      if (failed) role('error-text').textContent = media?.error?.code === 2 ?
-        'Не удалось загрузить видеопоток.' : 'Видео не запустилось.';
+      if (failed) role('error-text').textContent = t(media?.error?.code === 2 ?
+        'Не удалось загрузить видеопоток.' : 'Видео не запустилось.');
       action('toggle').classList.toggle('is-playing', playing);
-      action('toggle').setAttribute('aria-label', playing ? 'Пауза' : 'Воспроизвести');
+      action('toggle').setAttribute('aria-label', t(playing ? 'Пауза' : 'Воспроизвести'));
       const muted = media ? media.muted || media.volume === 0 : preferences.mute || preferences.volume === 0;
       action('mute').classList.toggle('is-muted', muted);
       action('mute').setAttribute('aria-pressed', String(muted));
-      action('mute').setAttribute('aria-label', muted ? 'Включить звук' : 'Выключить звук');
+      action('mute').setAttribute('aria-label', t(muted ? 'Включить звук' : 'Выключить звук'));
       if (root.activeElement !== volume) volume.value = String(media ? media.volume : preferences.volume);
       if (media && [...speed.options].some(option => Number(option.value) === media.playbackRate)) {
         speed.value = String(media.playbackRate);
@@ -1128,12 +1143,14 @@
       action('pip').hidden = !supportsPip();
       action('pip').setAttribute('aria-pressed', String(Boolean(media && (media === document.pictureInPictureElement ||
         media.webkitPresentationMode === 'picture-in-picture'))));
-      action('fullscreen').setAttribute('aria-label', isFullscreen() ? 'Выйти из полного экрана' : 'Полный экран');
+      action('fullscreen').setAttribute('aria-pressed', String(isFullscreen()));
+      action('fullscreen').setAttribute('aria-label', t(isFullscreen() ? 'Выйти из полного экрана' : 'Полный экран'));
+      action('fullscreen').title = action('fullscreen').getAttribute('aria-label');
       role('gesture-surface').hidden = !canGesture();
       action('back').textContent = `−${preferences.seek}`;
       action('forward').textContent = `+${preferences.seek}`;
-      action('back').setAttribute('aria-label', `Назад на ${preferences.seek} секунд`);
-      action('forward').setAttribute('aria-label', `Вперёд на ${preferences.seek} секунд`);
+      action('back').setAttribute('aria-label', t('Назад на {n} секунд', {n:preferences.seek}));
+      action('forward').setAttribute('aria-label', t('Вперёд на {n} секунд', {n:preferences.seek}));
       action('back').title = action('back').getAttribute('aria-label');
       action('forward').title = action('forward').getAttribute('aria-label');
       updateTime();
@@ -1253,7 +1270,7 @@
       display.hidden = !active || !canGesture();
       if (active) {
         const offset = Math.round(delta);
-        const offsetLabel = offset ? `  ${offset < 0 ? '−' : '+'}${Math.abs(offset)} с` : '';
+        const offsetLabel = offset ? '  ' + t('{n} с', {n:(offset < 0 ? '−' : '+') + Math.abs(offset)}) : '';
         role('gesture-label').textContent = formatTime(target) + offsetLabel;
       }
       showControls();
@@ -1382,7 +1399,7 @@
       if (trailerFrame || !youtubeId) return;
       trailerFrame = document.createElement('iframe');
       trailerFrame.dataset.role = 'trailer-frame';
-      trailerFrame.title = 'Трейлер аниме на YouTube';
+      trailerFrame.title = t('Трейлер аниме на YouTube');
       trailerFrame.referrerPolicy = 'strict-origin-when-cross-origin';
       trailerFrame.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
       trailerFrame.allowFullscreen = true;
@@ -1574,6 +1591,15 @@
       }
     });
     action('autoplay').addEventListener('change', event => savePreferences({autoplay: event.target.checked}));
+    action('language').addEventListener('change', event => {
+      const language = event.currentTarget.value;
+      if (!['ru', 'en', 'auto'].includes(language)) return;
+      savePreferences({language});
+      setContext(context);
+    });
+    addEventListener('languagechange', () => {
+      if (preferences.language === 'auto' && host.isConnected) setContext(context);
+    });
     action('auto-fullscreen').addEventListener('change', event => savePreferences({fullscreen: event.target.checked}));
     action('auto-intro').addEventListener('change', event => {
       savePreferences({intro: event.target.checked});
@@ -1610,13 +1636,17 @@
     });
     setContext(context);
 
+    function updateTrailerStatus() {
+      role('trailer-status').textContent = t(youtubeId ? 'Можно посмотреть трейлер сезона.' : 'Трейлер на YouTube не найден.');
+    }
+
     return {
       setLight,
       setContext,
       onParentFullscreen,
       setTrailer(id) {
         youtubeId = /^[\w-]{11}$/.test(id || '') ? id : null;
-        role('trailer-status').textContent = youtubeId ? 'Можно посмотреть трейлер сезона.' : 'Трейлер на YouTube не найден.';
+        updateTrailerStatus();
         action('trailer').hidden = role('trailer-link').hidden = !youtubeId;
         if (youtubeId) {
           const href = `https://www.youtube.com/watch?v=${youtubeId}`;
@@ -1646,6 +1676,117 @@
     };
   }
 
+
+function resolvePlayerLanguage(preference, languages = navigator.languages?.length ? navigator.languages : [navigator.language]) {
+  if (preference === 'ru' || preference === 'en') return preference;
+  for (const tag of languages) {
+    const language = String(tag).toLowerCase().split('-')[0];
+    if (language === 'ru' || language === 'en') return language;
+  }
+  return 'en';
+}
+
+function createPlayerI18n(root) {
+  // Russian is the source language. Only strings owned by Yani appear in this dictionary.
+  const english = {
+    'Управление': 'Show controls', 'Выбор выпуска': 'Season, episode and audio version',
+    'Сезон': 'Season', 'Выбрать серию': 'Choose an episode', 'Серии': 'Episodes',
+    'Версия озвучки': 'Audio version', 'Настройки': 'Settings', 'Мой плеер': 'Back to Yani Player',
+    '▶ Смотреть': '▶ Play', 'Смотреть': 'Play', 'С начала': 'Start over',
+    'Загружаем видео': 'Loading video', 'Воспроизведение / пауза (K)': 'Play / pause (K)',
+    'Воспроизвести': 'Play', 'Позиция видео': 'Playback position',
+    'Длительность или остаток времени': 'Duration or remaining time', 'Переключить показ времени': 'Toggle time display',
+    'Предыдущая серия': 'Previous episode', 'Предыдущая': 'Previous', 'Следующая серия': 'Next episode',
+    'Следующая': 'Next', 'Звук (M)': 'Mute / unmute (M)', 'Выключить звук': 'Mute', 'Звук': 'Sound',
+    'Громкость': 'Volume', 'Субтитры (C)': 'Toggle subtitles (C)', 'Субтитры': 'Subtitles',
+    'Картинка в картинке (P)': 'Picture-in-picture (P)', 'Картинка в картинке': 'Picture-in-picture',
+    'Полный экран': 'Fullscreen', 'Пропустить опенинг': 'Skip opening', 'Таймер пропуска': 'Skip countdown',
+    'Продолжить просмотр': 'Keep watching', 'Настройки плеера': 'Player settings', 'Назад': 'Back',
+    'Закрыть настройки': 'Close settings', 'Закрыть': 'Close', 'Качество': 'Quality',
+    'Скорость': 'Speed', 'Аудиодорожка': 'Audio track', 'Масштаб': 'Zoom', 'Дополнительно': 'Advanced',
+    'Оформление субтитров': 'Subtitle appearance', 'Качество видео': 'Video quality',
+    'Скорость воспроизведения': 'Playback speed', 'Размер текста': 'Text size', 'Цвет текста': 'Text color',
+    'Непрозрачность текста': 'Text opacity', 'Цвет фона': 'Background color',
+    'Непрозрачность фона': 'Background opacity', 'Контур': 'Outline', 'Толщина букв': 'Font weight',
+    'Сбросить оформление': 'Reset appearance', 'Увеличение кадра': 'Video zoom', 'Уменьшить масштаб': 'Zoom out',
+    'Сбросить масштаб': 'Reset zoom', 'Сбросить масштаб до 100%': 'Reset zoom to 100%',
+    'Увеличить масштаб': 'Zoom in', 'Размер кадра': 'Video fit', 'Вписать': 'Fit', 'Обрезать края': 'Crop to fill',
+    'Растянуть': 'Stretch', 'Громкость видео': 'Video volume', 'Шаг перемотки': 'Seek interval',
+    '5 секунд': '5 seconds', '10 секунд': '10 seconds', '15 секунд': '15 seconds', '30 секунд': '30 seconds',
+    'Перемотка': 'Seek', 'Назад на 10 секунд': 'Back 10 seconds', 'Вперёд на 10 секунд': 'Forward 10 seconds',
+    'Повтор серии': 'Loop episode', 'Пропускать опенинг': 'Skip openings', 'Пропускать эндинг': 'Skip endings',
+    'Автозапуск серий': 'Autoplay next episode', 'Полный экран при запуске': 'Start in fullscreen',
+    'Свет': 'Lights', 'Кнопки Kodik': 'Kodik controls', 'Горячие клавиши': 'Keyboard shortcuts',
+    'Пробел / K': 'Space / K', 'Пуск и пауза': 'Play / pause', 'Позиция в серии': 'Jump to a position',
+    'Звук / субтитры': 'Mute / subtitles', 'Полный экран / PiP': 'Fullscreen / PiP',
+    'Сведения для отчёта об ошибке': 'Diagnostics', 'Скопировать сведения': 'Copy details',
+    'Закрыть серии': 'Close episode list', 'Найти серию': 'Find an episode', 'Сменить порядок серий': 'Reverse episode order',
+    'Серии не найдены': 'No matching episodes', 'Серия окончена': 'Episode finished',
+    'Повторить серию': 'Replay episode', 'С первой серии': 'Play from episode one', 'К плееру': 'Back to player',
+    'Видео не загрузилось': 'Video failed to load', 'Попробуй открыть серию ещё раз.': 'Try opening the episode again.',
+    'Повторить': 'Try again', 'Серия недоступна в этом регионе': 'This episode is unavailable in your region',
+    'Ищем трейлер для этого тайтла…': 'Looking for a trailer…', 'Смотреть трейлер': 'Watch trailer',
+    'К серии': 'Back to episode', 'Трейлер': 'Trailer', 'Язык интерфейса': 'Interface language',
+    'Как в браузере': 'Browser language', 'Включить свет': 'Turn the lights on',
+    'Приглушить свет вокруг видео': 'Dim the page around the video',
+    'Сезон {n}': 'Season {n}', 'Серия {n}': 'Episode {n}', 'Серия {n}, просмотренная': 'Episode {n}, watched',
+    'Серия {n}, продолжить с {time}': 'Episode {n}, resume at {time}', 'Последние сначала': 'Newest first',
+    'Первые сначала': 'Oldest first', 'Пропустить эндинг': 'Skip ending', 'Показать длительность': 'Show duration',
+    'Показать оставшееся время': 'Show remaining time', 'Запуск…': 'Starting…', 'Смотреть ещё раз': 'Watch again',
+    'Продолжить': 'Resume', 'Остановились на {time}': 'Resume from {time}', 'Серия закончилась': 'Episode finished',
+    'Последняя серия закончилась': 'Final episode finished', 'Подключаем видео': 'Connecting to the video',
+    'Не удалось загрузить видеопоток.': 'The video stream could not be loaded.', 'Видео не запустилось.': 'The video could not start.',
+    'Пауза': 'Pause', 'Включить звук': 'Unmute', 'Выйти из полного экрана': 'Exit fullscreen',
+    'Назад на {n} секунд': 'Back {n} seconds', 'Вперёд на {n} секунд': 'Forward {n} seconds',
+    '{n} с': '{n}s', 'Через {n} с': 'In {n}s', 'Трейлер аниме на YouTube': 'Anime trailer on YouTube',
+    'Можно посмотреть трейлер сезона.': 'You can watch the trailer for this season.',
+    'Трейлер на YouTube не найден.': 'No YouTube trailer was found.',
+    'Белый': 'White', 'Чёрный': 'Black', 'Жёлтый': 'Yellow', 'Зелёный': 'Green', 'Голубой': 'Cyan',
+    'Синий': 'Blue', 'Пурпурный': 'Magenta', 'Красный': 'Red', 'Без контура': 'None', 'С тенью': 'Shadow',
+    'Приподнятый': 'Raised', 'Границы': 'Outline', 'Обычный': 'Normal', 'Жирный': 'Bold', 'Выкл.': 'Off',
+    'Дорожка {n}': 'Track {n}', 'Субтитры {n}': 'Subtitles {n}', 'Авто': 'Auto', '{n} кбит/с': '{n} kbps',
+    'Выключить субтитры': 'Turn subtitles off', 'Включить субтитры': 'Turn subtitles on',
+    'Ошибка {n}': 'Error {n}', 'Видео ещё не загружено': 'Video not loaded', 'Воспроизведение': 'Playing',
+    'Состояние: {state}': 'Status: {state}', 'Готовность видео: {n} / 4': 'Ready state: {n} / 4',
+    'Кадр: {width} × {height}': 'Frame: {width} × {height}', 'Позиция: {n} с': 'Position: {n}s',
+    'Скорость: {rate}×': 'Speed: {rate}×', 'Полный экран: {state}': 'Fullscreen: {state}', 'да': 'yes', 'нет': 'no',
+    'Сведения скопированы': 'Details copied', 'Сведения для копирования': 'Details to copy',
+    'Выделите и скопируйте текст выше': 'Select and copy the text above'
+  };
+  let language;
+  const translate = (message, values) => {
+    const text = language === 'en' && Object.hasOwn(english, message) ? english[message] : message;
+    return values ? text.replace(/\{(\w+)\}/g, (_, key) => String(values[key])) : text;
+  };
+
+  // Bind the original, static shell once, before the site supplies any catalog or track labels.
+  const bindings = [];
+  for (const el of root.querySelectorAll('*:not(style)')) {
+    for (const attr of ['aria-label', 'title', 'placeholder']) {
+      const source = el.getAttribute(attr);
+      if (Object.hasOwn(english, source)) bindings.push(() => el.setAttribute(attr, translate(source)));
+    }
+    for (const node of el.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      const source = node.data;
+      if (Object.hasOwn(english, source)) bindings.push(() => { node.data = translate(source); });
+    }
+  }
+  const speeds = root.querySelector('[data-action="speed"]');
+  return {
+    t: translate,
+    setLanguage(preference) {
+      const next = resolvePlayerLanguage(preference);
+      if (next === language) return false;
+      language = next;
+      root.host.lang = next;
+      for (const apply of bindings) apply();
+      const numbers = new Intl.NumberFormat(next);
+      for (const option of speeds.options) option.textContent = numbers.format(Number(option.value)) + '×';
+      return true;
+    }
+  };
+}
 
 function layerVisibility(element) {
   const reduced = matchMedia('(prefers-reduced-motion:reduce)');
@@ -1798,7 +1939,7 @@ function playerMarkup() {
       clip-path:var(--shape,none);
     }
     [data-icon="toggle"] {--shape:polygon(22% 7%,91% 50%,22% 93%)}
-    [data-icon="toggle"][aria-label="Пауза"],:host([data-playing]) [data-icon="toggle"] {
+    :host([data-playing]) [data-icon="toggle"] {
       --shape:polygon(19% 10%,38% 10%,38% 90%,19% 90%,19% 10%,61% 10%,81% 10%,81% 90%,61% 90%,61% 10%);
     }
     [data-icon="next"]::before,[data-icon="prev"]::before {
@@ -2318,7 +2459,7 @@ function playerMarkup() {
   <div class="cuts">
     <button class="surface" type="button" data-action="skip" hidden>Пропустить опенинг</button>
     <span class="skip-count" data-role="skip-countdown" aria-label="Таймер пропуска" hidden></span>
-    <button class="surface" type="button" data-action="cancel-skip" hidden>Смотреть</button>
+    <button class="surface" type="button" data-action="cancel-skip" hidden>Продолжить просмотр</button>
   </div>
   <aside class="panel" id="yani-settings-panel" data-role="settings-panel" aria-label="Настройки плеера" hidden>
     <span class="panel-skin" aria-hidden="true"></span>
@@ -2334,11 +2475,16 @@ function playerMarkup() {
         ${settingLink('audio', 'audio-field')}
         ${settingLink('captions', 'captions-field')}
         ${settingLink('zoom')}
+        <label class="setting"><span>Язык интерфейса</span>
+          <select class="menu" data-action="language" aria-label="Язык интерфейса">
+            <option value="auto">Как в браузере</option><option value="ru" lang="ru">Русский</option><option value="en" lang="en">English</option>
+          </select>
+        </label>
         ${settingLink('advanced')}
       </div>
       <div data-settings-view="quality" hidden>${choices('quality', 'Качество видео')}</div>
       <div data-settings-view="speed" hidden>${choices('speed', 'Скорость воспроизведения',
-        [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(rate => `<option value="${rate}" ${rate === 1 ? 'selected' : ''}>${rate.toLocaleString('ru-RU')}×</option>`).join(''))}</div>
+        [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(rate => `<option value="${rate}" ${rate === 1 ? 'selected' : ''}>${rate}×</option>`).join(''))}</div>
       <div data-settings-view="audio" hidden>${choices('audio', 'Аудиодорожка')}</div>
       <div data-settings-view="captions" hidden>
         ${choices('captions', 'Субтитры')}${settingLink('appearance', 'caption-style-field')}
@@ -2434,7 +2580,7 @@ function playerMarkup() {
   </section>`;
 }
 
-function installSettingsMenu(root) {
+function installSettingsMenu(root, t) {
   const panel = root.querySelector('[data-role="settings-panel"]');
   const content = panel.querySelector('.settings-content');
   const heading = panel.querySelector('[data-settings-title]');
@@ -2501,17 +2647,17 @@ function installSettingsMenu(root) {
 
   function report() {
     const media = document.querySelector('#player video, video');
-    const mediaState = media?.error ? 'Ошибка ' + media.error.code :
-      !media ? 'Видео ещё не загружено' : media.ended ? 'Серия окончена' : media.paused ? 'Пауза' : 'Воспроизведение';
-    const details = ['Yani Player 4', 'Состояние: ' + mediaState];
+    const mediaState = media?.error ? t('Ошибка {n}', {n:media.error.code}) :
+      t(!media ? 'Видео ещё не загружено' : media.ended ? 'Серия окончена' : media.paused ? 'Пауза' : 'Воспроизведение');
+    const details = ['Yani Player 4', t('Состояние: {state}', {state:mediaState})];
     if (media) {
-      details.push('Готовность видео: ' + media.readyState + ' / 4',
-        'Кадр: ' + media.videoWidth + ' × ' + media.videoHeight,
-        'Позиция: ' + Math.floor(media.currentTime || 0) + ' с',
-        'Скорость: ' + media.playbackRate + '×');
+      details.push(t('Готовность видео: {n} / 4', {n:media.readyState}),
+        t('Кадр: {width} × {height}', {width:media.videoWidth, height:media.videoHeight}),
+        t('Позиция: {n} с', {n:Math.floor(media.currentTime || 0)}),
+        t('Скорость: {rate}×', {rate:media.playbackRate.toLocaleString(root.host.lang)}));
     }
-    const fullscreen = document.fullscreenElement || action('fullscreen').getAttribute('aria-label') === 'Выйти из полного экрана';
-    details.push('Полный экран: ' + (fullscreen ? 'да' : 'нет'));
+    const fullscreen = document.fullscreenElement || action('fullscreen').getAttribute('aria-pressed') === 'true';
+    details.push(t('Полный экран: {state}', {state:t(fullscreen ? 'да' : 'нет')}));
     panel.querySelector('[data-diagnostic-text]').textContent = details.join('\n');
     panel.querySelector('[data-copy-status]').textContent = '';
   }
@@ -2528,7 +2674,7 @@ function installSettingsMenu(root) {
     page = next;
     for (const [name, view] of views) view.hidden = name !== page;
     backButton.hidden = page === 'main';
-    heading.textContent = links.get(page)?.firstElementChild?.textContent || 'Настройки';
+    heading.textContent = links.get(page)?.firstElementChild?.textContent || t('Настройки');
     if (page === 'diagnostics') report();
     content.scrollTop = 0;
     sync();
@@ -2561,11 +2707,11 @@ function installSettingsMenu(root) {
     const status = panel.querySelector('[data-copy-status]');
     try {
       await navigator.clipboard.writeText(text);
-      status.textContent = 'Сведения скопированы';
+      status.textContent = t('Сведения скопированы');
     } catch {
       const field = document.createElement('textarea');
       field.value = text;
-      field.setAttribute('aria-label', 'Сведения для копирования');
+      field.setAttribute('aria-label', t('Сведения для копирования'));
       field.style.cssText = 'position:absolute;inset:0 auto auto 0;width:1px;height:1px;opacity:0';
       panel.append(field);
       field.select();
@@ -2573,7 +2719,7 @@ function installSettingsMenu(root) {
       try { copied = document.execCommand('copy'); } catch {}
       field.remove();
       panel.querySelector('[data-copy-diagnostics]').focus();
-      status.textContent = copied ? 'Сведения скопированы' : 'Выделите и скопируйте текст выше';
+      status.textContent = t(copied ? 'Сведения скопированы' : 'Выделите и скопируйте текст выше');
     }
   }
 
@@ -2613,7 +2759,11 @@ function installSettingsMenu(root) {
     volume.value = compactVolume.value;
     volume.dispatchEvent(new Event('input', {bubbles:true}));
   });
-  return {sync, reset: () => navigate('main'), back};
+  function refreshLanguage() {
+    heading.textContent = links.get(page)?.firstElementChild?.textContent || t('Настройки');
+    if (page === 'diagnostics') report();
+  }
+  return {sync, refreshLanguage, reset: () => navigate('main'), back};
 }
 
 function buttonMotionStyles() {
@@ -2657,7 +2807,7 @@ function buttonMotionStyles() {
       }
       :where(.icon-button:focus-visible:not(:disabled))::before {scale:1.09}
       [data-icon="settings"][aria-expanded="true"]::before {rotate:58deg}
-      [data-icon="fullscreen"][aria-label="Выйти из полного экрана"]::before {scale:.83}
+      [data-icon="fullscreen"][aria-pressed="true"]::before {scale:.83}
       [data-icon="pip"][aria-pressed="true"]::before {scale:.91;translate:1px 1px}
       [data-icon="sound"][aria-pressed="true"]::after {animation:yani-mute-mark 185ms var(--feedback-spring)}
       [data-icon="prev"],.menu-back {--press-offset:-6px}
@@ -2736,7 +2886,7 @@ function buttonMotionStyles() {
       [data-icon="next"]:hover:not(:disabled)::before,.menu-link:hover::after {translate:3px 0}
       [data-icon="prev"]:hover:not(:disabled)::before,.menu-back:hover::before {translate:-3px 0}
       [data-icon="settings"]:hover:not([aria-expanded="true"])::before {rotate:17deg}
-      [data-icon="fullscreen"]:hover:not(:disabled):not([aria-label="Выйти из полного экрана"])::before {scale:1.12}
+      [data-icon="fullscreen"]:hover:not(:disabled):not([aria-pressed="true"])::before {scale:1.12}
       .episode-list button:hover:not(:disabled) .episode-number {scale:1.16;translate:0 -1px}
       .hotkeys summary:hover,.region a:hover,.clock:hover {color:var(--focus)}
       [data-action="seek"]:hover:not(:active,:focus-visible)::-webkit-slider-thumb {scale:1.22;box-shadow:0 0 0 3px rgb(0 178 255 / .24)}
@@ -2860,10 +3010,10 @@ function sceneMotionStyles() {
   `;
 }
 
-function updateSceneCountdown(element, leftMilliseconds) {
+function updateSceneCountdown(element, leftMilliseconds, t) {
   const remaining = Math.max(0, leftMilliseconds);
   const seconds = Math.ceil(remaining / 1000);
-  const text = `Через ${seconds} с`;
+  const text = t('Через {n} с', {n:seconds});
   const fraction = String(Math.min(1, remaining / 5000).toFixed(3));
   if (element.style.getPropertyValue('--yani-skip-left') !== fraction) {
     element.style.setProperty('--yani-skip-left', fraction);
@@ -3045,7 +3195,7 @@ function updateSceneCountdown(element, leftMilliseconds) {
         const selected = anchor.pathname === location.pathname;
         if (parts.base !== current.base || !selected && (!/\b(?:19|20)\d{2}\b/.test(info) ||
           /анонс|announce/iu.test(row.querySelector('[title]')?.title || ''))) continue;
-        choices.push({value:anchor.pathname, label:'Сезон ' + parts.number, number:parts.number, selected, anchor});
+        choices.push({value:anchor.pathname, number:parts.number, selected, anchor});
       }
       if (choices.some(choice => choice.selected) && choices.length > 1 &&
         new Set(choices.map(choice => choice.number)).size === choices.length) {
@@ -3053,7 +3203,7 @@ function updateSceneCountdown(element, leftMilliseconds) {
       }
     }
     if (current.number > 1 && /сезон|season/iu.test(currentTitle)) {
-      return [{value:location.pathname, label:'Сезон ' + current.number, selected:true}];
+      return [{value:location.pathname, number:current.number, selected:true}];
     }
     return [];
   }
@@ -3139,7 +3289,7 @@ function yaniMediaSettings() {
   };
 }
 
-function installYaniMediaControls({root, mediaOptions, readPreferences, save, reveal}) {
+function installYaniMediaControls({root, mediaOptions, readPreferences, save, reveal, t}) {
   const action = name => root.querySelector(`[data-action="${name}"]`);
   const role = name => root.querySelector(`[data-role="${name}"]`);
   const optionsCache = new WeakMap();
@@ -3148,7 +3298,6 @@ function installYaniMediaControls({root, mediaOptions, readPreferences, save, re
   const audio = action('audio');
   const captions = action('captions');
   const quality = action('quality');
-  const captionOff = {value: '', label: 'Выкл.', off: true};
   let video = null;
   let hls = null;
   let lastCaption = '';
@@ -3202,15 +3351,19 @@ function installYaniMediaControls({root, mediaOptions, readPreferences, save, re
   }
   const isSelected = node => node.matches('.current, .active, .selected, [aria-selected="true"]');
 
+  function trackItem(value, suppliedLabel, language, fallback, number) {
+    // Keep saved track selections compatible with 4.2, including its unnamed-track fallback.
+    const identityLabel = suppliedLabel || fallback.replace('{n}', String(number));
+    return {value, language, identityLabel, label:suppliedLabel || t(fallback, {n:number})};
+  }
+
   function audioTracks() {
     const native = Array.from(video?.audioTracks || []);
     const engine = hls?.audioTracks;
     const useEngine = engine?.length && (native.length < 2 || engine.length > native.length);
     const tracks = useEngine ? engine : native;
-    const items = tracks.map((track, i) => ({
-      value: String(i), label: track.label || track.name || track.language || track.lang || `Дорожка ${i + 1}`,
-      language: track.language || track.lang || ''
-    }));
+    const items = tracks.map((track, i) => trackItem(String(i), track.label || track.name || track.language || track.lang,
+      track.language || track.lang || '', 'Дорожка {n}', i + 1));
     return {items, selected: useEngine ? hls.audioTrack : native.findIndex(track => track.enabled), select(i) {
       if (!items[i]) return;
       if (useEngine) hls.audioTrack = i;
@@ -3225,18 +3378,16 @@ function installYaniMediaControls({root, mediaOptions, readPreferences, save, re
   function captionTracks() {
     const stock = stockNodes('.fp-subtitles-dropdown [data-subtitle-index]');
     if (stock.some(node => !isOff(node))) {
-      const items = stock.map((node, i) => ({
-        value: 'stock-' + i, off: isOff(node), label: isOff(node) ? 'Выкл.' : node.textContent.trim() || `Субтитры ${i + 1}`
-      }));
+      const items = stock.map((node, i) => isOff(node) ? {value:'stock-' + i, off:true, label:t('Выкл.')} :
+        trackItem('stock-' + i, node.textContent.trim(), '', 'Субтитры {n}', i + 1));
       return {items, selected: stock.findIndex(isSelected), select: i => stock[i]?.click()};
     }
     const engine = hls?.subtitleTracks;
     const native = Array.from(video?.textTracks || []).filter(t => t.kind === 'subtitles' || t.kind === 'captions');
     const tracks = engine?.length ? engine : native;
-    const items = [captionOff, ...tracks.map((track, i) => ({
-      value: String(i), label: track.label || track.name || track.language || track.lang || `Субтитры ${i + 1}`,
-      language: track.language || track.lang || ''
-    }))];
+    const items = [{value:'', off:true, label:t('Выкл.')}, ...tracks.map((track, i) =>
+      trackItem(String(i), track.label || track.name || track.language || track.lang,
+        track.language || track.lang || '', 'Субтитры {n}', i + 1))];
     const selected = engine?.length ? (hls.subtitleDisplay === false ? -1 : hls.subtitleTrack) :
       native.findIndex(track => track.mode === 'showing');
     return {items, selected: selected + 1, select(i) {
@@ -3259,16 +3410,17 @@ function installYaniMediaControls({root, mediaOptions, readPreferences, save, re
     if (stock.length) {
       return {items: stock.map(node => {
         const value = node.dataset.quality;
-        return {value, label: /^\d+$/.test(value) ? value + 'p' : node.textContent.trim() || value};
+        const label = /^(auto|-1)$/i.test(value) ? t('Авто') : /^\d+$/.test(value) ? value + 'p' : node.textContent.trim() || value;
+        return {value, label};
       }), selected: stock.findIndex(isSelected), select: i => stock[i]?.click()};
     }
     const levels = Array.from(hls?.levels || []);
     if (!levels.length) return {items: [], selected: -1, select() {}};
-    const items = [{value: '-1', label: 'Авто'}, ...levels.map((level, i) => {
+    const items = [{value: '-1', label: t('Авто')}, ...levels.map((level, i) => {
       const bitrate = Math.round((level.bitrate || 0) / 1000);
       const height = level.height;
       const duplicate = height && levels.filter(other => other.height === height).length > 1;
-      const detail = bitrate ? bitrate + ' кбит/с' : level.name || String(i + 1);
+      const detail = bitrate ? t('{n} кбит/с', {n:bitrate}) : level.name || String(i + 1);
       return {value: String(i), label: height ? `${height}p${duplicate ? ' · ' + detail : ''}` : detail};
     })];
     const selected = hls.autoLevelEnabled ? 0 : hls.manualLevel + 1;
@@ -3276,7 +3428,7 @@ function installYaniMediaControls({root, mediaOptions, readPreferences, save, re
   }
 
   function identity(item) {
-    return item?.off ? 'off' : JSON.stringify([item?.label, item?.language || '']);
+    return item?.off ? 'off' : JSON.stringify([item?.identityLabel, item?.language || '']);
   }
 
   function remember(key, list, index) {
@@ -3322,7 +3474,7 @@ function installYaniMediaControls({root, mediaOptions, readPreferences, save, re
       const showing = Boolean(subs.items[subs.selected] && !subs.items[subs.selected].off);
       quickCaptions.hidden = !hasCaptions;
       quickCaptions.setAttribute('aria-pressed', String(showing));
-      quickCaptions.setAttribute('aria-label', showing ? 'Выключить субтитры' : 'Включить субтитры');
+      quickCaptions.setAttribute('aria-label', t(showing ? 'Выключить субтитры' : 'Включить субтитры'));
       quickCaptions.title = quickCaptions.getAttribute('aria-label');
     }
     setField('captions-field', hasCaptions);
@@ -3336,7 +3488,7 @@ function installYaniMediaControls({root, mediaOptions, readPreferences, save, re
     }
     for (const [key, choices] of Object.entries(mediaOptions.caption)) {
       const select = action(key);
-      if (select) setOptions(select, choices.map(([value, label]) => ({label, value})), preferences[key]);
+      if (select) setOptions(select, choices.map(([value, label]) => ({label:t(label), value})), preferences[key]);
     }
     const reset = action('zoom-reset');
     const display = preferences.zoom + '%';
